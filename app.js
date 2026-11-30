@@ -209,6 +209,9 @@ async function startPlay(scene, rehearse) {
   st.style.setProperty('--stagetop', STANDALONE ? 'env(safe-area-inset-top)' : '0px');
   if (scene.device === 'laptop') laptopStart(scene);
   P.wallTop = await topColor(scene.wallpaper);
+  // Photos app: this production's library photos (oldest first, like an iPhone camera roll)
+  P.gallery = scene.gallery === 'none' ? [] : (await allLib()).filter(x => x.kind === 'photo' && (x.group || 'General') === groupOf(scene)).sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true }));
+  P.photo = null;
   render();
   keepAwake(true);
   try {
@@ -386,6 +389,7 @@ function render() {
   if (P.ov?.type === 'image') { sc.innerHTML = `<div class="scr image">${P.ov.image ? `<img src="${P.ov.image}">` : '<div style="color:#777;padding:30px;text-align:center">No picture yet. Add it in Director mode.</div>'}</div>`; chrome('#fff', '#000', true); return; }
   if (P.screen === 'lock') { sc.innerHTML = lockHTML(); bindLock(); chrome('#fff', P.wallTop, true); return; }
   if (P.screen === 'home') { sc.innerHTML = homeHTML(); bindHome(); chrome('#fff', P.wallTop, true); return; }
+  if (P.screen === 'photos') { sc.innerHTML = photosHTML(); bindPhotos(); chrome('#fff', '#000', false); return; }
   // chat
   sc.innerHTML = chatHTML(); bindChat(); refreshChat();
   const dark = P.scene.theme === 'dark';
@@ -431,7 +435,7 @@ function homeHTML() {
     </div>
     <div class="h-grid">
       ${app('FaceTime', g('#5cf777', '#0abf3a'), svg('<path d="M15 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-3.5l5 4v-11z"/>'))}
-      ${app('Photos', '#fff', `<svg viewBox="0 0 24 24" style="width:44px;height:44px">${['#f9c82e', '#f6852c', '#e83a5b', '#a64fd2', '#3a7ef2', '#2cc2d1', '#5fd248', '#b8de3c'].map((c, i) => `<ellipse cx="12" cy="6.6" rx="2.6" ry="4.6" fill="${c}" opacity=".85" transform="rotate(${i * 45} 12 12)"/>`).join('')}</svg>`)}
+      ${app('Photos', '#fff', `<svg viewBox="0 0 24 24" style="width:44px;height:44px">${['#f9c82e', '#f6852c', '#e83a5b', '#a64fd2', '#3a7ef2', '#2cc2d1', '#5fd248', '#b8de3c'].map((c, i) => `<ellipse cx="12" cy="6.6" rx="2.6" ry="4.6" fill="${c}" opacity=".85" transform="rotate(${i * 45} 12 12)"/>`).join('')}</svg>`, '', 'hPhotos')}
       ${app('Camera', g('#f2f2f4', '#b5b5ba'), svg(I.camF.replace(/<\/?svg[^>]*>/g, ''), '#3a3a3c'))}
       ${app('Clock', '#000', `<svg viewBox="0 0 24 24" style="width:46px;height:46px"><circle cx="12" cy="12" r="10.5" fill="#fff"/><path d="M12 5.5V12l4 2.5" stroke="#000" stroke-width="1.6" fill="none" stroke-linecap="round"/><path d="M12 12 8 17" stroke="#ff9500" stroke-width="1" /></svg>`)}
       ${app('Maps', g('#e9f5e1', '#bfe2a8'), `<svg viewBox="0 0 24 24" style="width:44px;height:44px"><path d="M2 16 22 6" stroke="#f7c843" stroke-width="3"/><path d="M8 2 13 22" stroke="#fff" stroke-width="2.4"/><circle cx="16" cy="9" r="3.4" fill="#ff3b30"/></svg>`)}
@@ -447,7 +451,29 @@ function homeHTML() {
     <div class="h-dock">${app('', APPS.phone.bg(), I.phone)}${app('', g('#f9f9f9', '#e3e3e8'), svg('<circle cx="12" cy="12" r="9.5" fill="#1e8cff"/><path d="M16.5 7.5 10.4 10.4 7.5 16.5 13.6 13.6z" fill="#fff"/><path d="M13.6 13.6 10.4 10.4 7.5 16.5z" fill="#ff3b30"/>'))}${app('', APPS.messages.bg(), I.msg)}${app('', g('#fc5c7d', '#fa233b'), svg('<path d="M9 17.5V6l10-2v11.5"/><circle cx="7" cy="17.5" r="2.5"/><circle cx="17" cy="15.5" r="2.5"/>'))}</div>
   </div>`;
 }
-function bindHome() { $('#hChat')?.addEventListener('click', () => goScreen('chat')); }
+function bindHome() { $('#hChat')?.addEventListener('click', () => goScreen('chat')); $('#hPhotos')?.addEventListener('click', () => { P.photo = null; goScreen('photos'); }); }
+
+/* Photos app: grid of the production's photos; tap = full screen, swipe = next/previous, tap again = back; swipe up from the bottom = home. */
+function photosHTML() {
+  const g = P.gallery || [];
+  if (P.photo != null && g[P.photo]) return `<div class="scr photos one"><div class="ph-one-top"><span class="ph-back" id="phBack">‹</span><span>${P.photo + 1} of ${g.length}</span><span></span></div><img src="${g[P.photo].data}"></div>`;
+  const cells = g.map((x, i) => `<div class="ph-cell" data-i="${i}" style="background-image:url('${x.data}')"></div>`).join('');
+  return `<div class="scr photos"><div class="ph-head"><div class="ph-title">Library</div><div class="ph-sub">${g.length} Items</div></div>
+    <div class="ph-grid" id="phGrid">${cells || '<p class="ph-empty">No Photos or Videos</p>'}</div>
+    <div class="ph-tabs"><span class="on">Library</span><span>For You</span><span>Albums</span><span>Search</span></div></div>`;
+}
+function bindPhotos() {
+  const sc = $('#screen .photos'); let x0 = null, y0 = null;
+  sc.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+  sc.addEventListener('touchend', e => {
+    if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; const fromBottom = innerHeight - y0 < 70; x0 = y0 = null;
+    if (fromBottom && dy < -60) { P.photo = null; goScreen('home'); return; }
+    if (P.photo != null && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { P.photo = Math.max(0, Math.min(P.gallery.length - 1, P.photo + (dx < 0 ? 1 : -1))); render(); }
+  });
+  sc.querySelectorAll('.ph-cell').forEach(c => c.addEventListener('click', () => { P.photo = +c.dataset.i; render(); }));
+  $('#phBack')?.addEventListener('click', () => { P.photo = null; render(); });
+  const grid = $('#phGrid'); if (grid) grid.scrollTop = grid.scrollHeight;
+}
 
 function chatHTML() {
   const s = P.scene;
@@ -667,7 +693,7 @@ const TYPES = {
   bank: { l: 'Banking app balance', f: [['bank', 'text', 'Bank name (fictional)', 'Ubuntu Bank'], ['account', 'text', 'Account name'], ['number', 'text', 'Account number', '•••• 4471'], ['balance', 'text', 'Balance', 'R5,000.00'], ['tx', 'area', 'Transactions, one per line: date | description | amount']] },
   image: { l: 'Full-screen picture', f: [['image', 'img', 'Picture']] },
   clock: { l: 'Change lock-screen clock', f: [['time', 'text', 'Time', '11:00'], ['date', 'text', 'Date']] },
-  goto: { l: 'Go to screen', f: [['screen', 'sel', 'Screen', [['chat', 'Chat'], ['lock', 'Lock screen'], ['home', 'Home screen']]]] },
+  goto: { l: 'Go to screen', f: [['screen', 'sel', 'Screen', [['chat', 'Chat'], ['lock', 'Lock screen'], ['home', 'Home screen'], ['photos', 'Photos app']]]] },
   wait: { l: 'Cue point only (does nothing)', f: [] },
   mail_in: { l: 'Laptop: new email arrives', f: [['from', 'text', 'From (name)'], ['address', 'text', 'From (email address)'], ['subject', 'text', 'Subject'], ['body', 'area', 'Body (// = new paragraph)'], ['time', 'text', 'Time shown', '10:59'], ['important', 'check', 'Mark Important'], ['notify', 'sel', 'Pop-up in the corner', [['true', 'Yes, with ding'], ['', 'No pop-up']]]] },
   mail_open: { l: 'Laptop: open an email', f: [['subject', 'text', 'Subject or sender (any part of it)']] },
@@ -894,7 +920,7 @@ function renderEditor(m) {
   m.append(el('div', { class: 'card' }, el('h3', {}, 'Scene'),
     lab('Scene name', fText(s, 'name')),
     lab('Device', fSel(s, 'device', [['phone', 'Phone'], ['laptop', 'Laptop (Mac desktop + We Mail)']], () => { if (s.device === 'laptop' && !s.inbox) s.inbox = 'HR <hr@company.co.za> | Welcome | Hello // Regards | Thu 1 Apr | u'; save(); renderDirector(); })),
-    el('div', { class: 'grid2' }, lab('Contact name', fText(s, 'contactName')), lab('Starts on', fSel(s, 'startScreen', [['lock', 'Lock screen'], ['home', 'Home screen'], ['chat', 'Chat']]))),
+    el('div', { class: 'grid2' }, lab('Contact name', fText(s, 'contactName')), lab('Starts on', fSel(s, 'startScreen', [['lock', 'Lock screen'], ['home', 'Home screen'], ['chat', 'Chat'], ['photos', 'Photos app']]))),
     fImg(s, 'contactPhoto', 'Contact profile photo', 'avatar'),
     el('div', { class: 'grid2' }, lab('Phone time', fText(s, 'lockTime', '10:42')), lab('Date', fText(s, 'lockDate', 'Saturday 3 April'))),
     lab('Chat already on screen (one per line: "< text | 10:41" in, "> text | 10:42 | 3" out with ticks, "-- Today" date chip, "! note")', fArea(s, 'history')),
@@ -907,6 +933,7 @@ function renderEditor(m) {
       fImg(s, 'wallpaper', 'Lock screen wallpaper', 'wallpaper'),
       fImg(s, 'homeWallpaper', 'Home screen wallpaper (empty = same as lock screen)', 'wallpaper'),
       fImg(s, 'chatWallpaper', 'Chat background (optional)', 'chatbg'),
+      lab('Photos app on this phone', fSel(s, 'gallery', [['production', "This production's photos (Library > Photos)"], ['none', 'Empty']])),
       el('div', { class: 'grid2' }, lab('Sounds', fSel(s, 'sound', [['all', 'All sounds'], ['calls', 'Only ring + alarm'], ['none', 'Silent (add in post)']])), lab('Unread number on back button', fNum(s, 'unreadBack', 0))),
       fCheck(s, 'liveTyping', 'Actor can type their own messages freely (live typing)'),
       lab('Lock-screen notifications already there (one per line: app | title | text | time; app = chat, messages, phone, bank, mail)', fArea(s, 'lockStack')))));
