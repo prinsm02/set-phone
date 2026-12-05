@@ -868,16 +868,16 @@ async function newScene(group) {
 }
 async function addPresets() { for (const p of window.PRESETS || []) await DB.put(fromPreset(p)); renderDirector(); }
 function download(obj, name) {
-  const blob = new Blob([JSON.stringify(obj, null, 1)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify(obj, null, 1)], { type: 'application/octet-stream' });
   const a = el('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove();
 }
 async function exportGroup(g) {
   const lib = (await DB.all('library')).filter(x => x.group === g);
-  download({ app: 'set-phone', version: 2, group: g, scenes: D.scenes.filter(s => groupOf(s) === g), library: lib }, `${new Date().toISOString().slice(0, 10)} ${g} - Set Phone.json`);
+  download({ app: 'set-phone', version: 2, group: g, scenes: D.scenes.filter(s => groupOf(s) === g), library: lib }, `${new Date().toISOString().slice(0, 10)} ${g} - Set Phone.setphone`);
 }
-async function exportAll() { download({ app: 'set-phone', version: 2, scenes: D.scenes, library: await DB.all('library') }, `${new Date().toISOString().slice(0, 10)} Set Phone backup.json`); }
+async function exportAll() { download({ app: 'set-phone', version: 2, scenes: D.scenes, library: await DB.all('library') }, `${new Date().toISOString().slice(0, 10)} Set Phone backup.setphone`); }
 async function importFile(curGroup) {
-  const f = await pick('.json,application/json'); if (!f) return;
+  const f = await pick(''); if (!f) return;  // no filter: .setphone packs (Files cannot preview them, so they never freeze it) and old .json files
   let j; try { j = JSON.parse(await f.text()); } catch (e) { return alert('That file is not a Set Phone file.'); }
   const list = j.scenes || (Array.isArray(j) ? j : [j]);
   const fileGroup = j.group || list.find(s => s.group)?.group;
